@@ -44,11 +44,11 @@ def validate_relay_response(data: Any) -> dict:
             f"'ok' field must be a bool, got {type(data['ok']).__name__}"
         )
 
-    # Optional fields — only type-check if present
+    # Optional fields — reject anything that is neither str nor None
     for field in ("model", "reply", "error"):
-        if field in data and data[field] is not None and not isinstance(data[field], str):
+        if field in data and not isinstance(data[field], (str, type(None))):
             raise RelayResponseError(
-                f"'{field}' field must be a str or null, got {type(data[field]).__name__}"
+                f"'{field}' field must be str or null, got {type(data[field]).__name__}"
             )
 
     return data

@@ -6,6 +6,8 @@
 - **Dependencies**: `openai`, `python-dotenv`; `relay/` uses only stdlib (`urllib`, `json`)
 - **Infrastructure**: Alibaba Cloud Function Compute (HTTP trigger)
 - **LLM**: Qwen via DashScope (OpenAI-compatible endpoint)
+- **Backend entrypoint**: `app.py` (patched; handles `prompt` + `code_envelope` + `file_path` as separate fields)
+- **Legacy backend**: `main.py` (old short-circuit version — kept for reference, do not redeploy)
 
 ## Non-negotiable rules
 
@@ -21,8 +23,8 @@
 - **Connection test**: `python verify_connection.py` (needs `QWEN_API_KEY` in `.env`)
 - **Health check**: `python repospot.py --ping`
 - **Risk score only**: `python repospot.py --score <file>`
-- **Deploy**: Ship `main.py` to Alibaba FC, set env vars in FC console
-- **Legacy mode**: Set `RELAY_LEGACY_MODE=1` if the backend only honours the `prompt` field
+- **Backend test**: `python test_backend.py` (starts app.py locally, runs 4 tests)
+- **Deploy**: Ship `app.py` to Alibaba FC, set env vars in FC console
 
 ## Resolved architecture decisions
 
@@ -46,5 +48,7 @@
 - If the backend response shape evolves, update `relay/validator.py` — keep it minimal
 - The `relay/` package is importable by external code — maintain backward compatibility
 - `swarm/risk.py` uses the exact formula from the README — do not change weights without updating README
-- `RELAY_LEGACY_MODE=1` merges `code_envelope` into `prompt` for old FC backends — disable once FC honours all three fields
+- `app.py` is the production backend — `main.py` is the old version, kept for reference only
+- `swarm/review.py` sends all three fields separately; the backend assembles the structured prompt
 - `repospot.py` is the main CLI entry point; `demo.py` stays as the simple relay REPL
+- Architecture diagram: `docs/architecture.md` — keep in sync with any structural changes
