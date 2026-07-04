@@ -23,6 +23,7 @@ load_dotenv()
 
 # --- 1. API layer -----------------------------------------------------------
 from relay.client import (
+    RelayAuthError,
     RelayBackendError,
     RelayError,
     RelayHTTPError,
@@ -48,6 +49,9 @@ def run_prompt(prompt: str) -> None:
 
     try:
         result = call_relay(prompt)
+    except RelayAuthError as exc:
+        _render_error("Authentication failed", str(exc))
+        return
     except RelayNetworkError as exc:
         _render_error("Network failure", str(exc))
         return

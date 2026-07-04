@@ -3,24 +3,33 @@ relay/client.py
 
 Thin HTTP client for the Alibaba Cloud Function Compute / Qwen relay endpoint.
 
-Backend contract (main.py on FC)
+Backend contract (app.py on FC)
 ---------------------------------
-  GET  /  → {"ok": true, "service": "repo-spot-fc-relay", "message": "..."}
-  POST /  → body: {"prompt": "..."}  (or "code_envelope" as fallback)
-           ← {"ok": true,  "model": "qwen-plus", "reply": "..."}
+  GET  /  → {"ok": true, "service": "repo-spot-fc-relay", "model": "...", "message": "..."}
+  POST /  → body: {"prompt": "...", "code_envelope": "...", "file_path": "..."}
+           ← {"ok": true,  "model": "...", "reply": "..."}
            ← {"ok": false, "error": "..."}
+
+Authentication
+--------------
+The FC endpoint is protected by HTTP Basic Authentication.
+Set RELAY_BASIC_AUTH_USER and RELAY_BASIC_AUTH_PASSWORD in your .env.
+If both are set, every request includes:
+    Authorization: Basic <base64(user:password)>
+If either is unset, no auth header is sent (unauthenticated mode).
 
 Public API
 ----------
 call_relay(prompt, **extra_fields) -> dict
     POST the prompt (and any future envelope fields) to the FC relay.
     Known extra_fields understood by the backend:
-        code_envelope (str) — used as prompt when "prompt" is absent.
-        file_path     (str) — forwarded for future use (ignored today).
+        code_envelope (str) — file contents for review.
+        file_path     (str) — file path hint for the model.
 
     Raises:
+        RelayAuthError      — 401/403 from the endpoint (auth misconfigured)
         RelayNetworkError   — connection / timeout failure
-        RelayHTTPError      — non-2xx HTTP status
+        RelayHTTPError      — other non-2xx HTTP status
         RelayParseError     — response body is not valid JSON
         RelayResponseError  — JSON doesn't match the expected shape
         RelayBackendError   — backend returned {"ok": false, "error": "..."}
@@ -41,7 +50,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from .config import RELAY_DEBUG, RELAY_ENDPOINT_URL, RELAY_TIMEOUT
+from .config import RELAY_AUTH_HEADER, RELAY_DEBUG, RELAY_ENDPOINT_URL, RELAY_TIMEOUT
 from .validator import RelayResponseError, validate_relay_response
 
 # ---------------------------------------------------------------------------
@@ -79,6 +88,23 @@ class RelayParseError(RelayError):
     """Response body could not be decoded as JSON."""
 
 
+class RelayAuthError(RelayError):
+    """
+    The FC endpoint returned 401 Unauthorized or 403 Forbidden.
+
+    This means RELAY_BASIC_AUTH_USER / RELAY_BASIC_AUTH_PASSWORD are missing,
+    wrong, or the endpoint auth has changed.  Check your .env.
+    """
+
+    def __init__(self, status: int, url: str):
+        self.status = status
+        hint = (
+            "Set RELAY_BASIC_AUTH_USER and RELAY_BASIC_AUTH_PASSWORD in your .env "
+            "to match the FC endpoint credentials."
+        )
+        super().__init__(f"HTTP {status} — authentication required for {url}. {hint}")
+
+
 class RelayBackendError(RelayError):
     """Backend returned ok=false with an error message."""
 
@@ -88,11 +114,12 @@ class RelayBackendError(RelayError):
         super().__init__(f"Backend error: {error_message}")
 
 
-# Re-export so callers can do `from relay.client import RelayResponseError`
+# Re-export so callers can do `from relay.client import RelayAuthError`
 __all__ = [
     "call_relay",
     "ping_relay",
     "RelayError",
+    "RelayAuthError",
     "RelayNetworkError",
     "RelayHTTPError",
     "RelayParseError",
@@ -146,13 +173,20 @@ def call_relay(prompt: str, **extra_fields: Any) -> dict:
     payload = _build_payload(prompt, **extra_fields)
     url = RELAY_ENDPOINT_URL
 
+    headers: dict[str, str] = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    if RELAY_AUTH_HEADER:
+        headers["Authorization"] = RELAY_AUTH_HEADER
+        _log.debug("relay → using Basic auth")
+    else:
+        _log.debug("relay → no auth header (RELAY_BASIC_AUTH_USER/PASSWORD not set)")
+
     req = urllib.request.Request(
         url,
         data=payload,
-        headers={
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        },
+        headers=headers,
         method="POST",
     )
 
@@ -163,6 +197,12 @@ def call_relay(prompt: str, **extra_fields: Any) -> dict:
         with urllib.request.urlopen(req, timeout=RELAY_TIMEOUT) as resp:
             status = resp.status
             raw_body = resp.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        # HTTPError is a subclass of URLError — must be caught first.
+        if exc.code in (401, 403):
+            raise RelayAuthError(exc.code, url) from exc
+        raw_body = exc.read().decode("utf-8") if exc.fp else ""
+        raise RelayHTTPError(exc.code, raw_body) from exc
     except urllib.error.URLError as exc:
         raise RelayNetworkError(
             f"Could not reach relay at {url}: {exc.reason}"
@@ -174,7 +214,9 @@ def call_relay(prompt: str, **extra_fields: Any) -> dict:
 
     _log.debug("relay ← HTTP %s body: %s", status, raw_body[:500])
 
-    # --- HTTP status check --------------------------------------------------
+    # --- HTTP status check (safety net for any edge cases) -------------------
+    if status in (401, 403):
+        raise RelayAuthError(status, url)
     if not (200 <= status < 300):
         raise RelayHTTPError(status, raw_body)
 
@@ -208,9 +250,13 @@ def ping_relay() -> dict:
     Raises RelayNetworkError, RelayHTTPError, RelayParseError on failure.
     """
     url = RELAY_ENDPOINT_URL
+    ping_headers: dict[str, str] = {"Accept": "application/json"}
+    if RELAY_AUTH_HEADER:
+        ping_headers["Authorization"] = RELAY_AUTH_HEADER
+
     req = urllib.request.Request(
         url,
-        headers={"Accept": "application/json"},
+        headers=ping_headers,
         method="GET",
     )
     _log.debug("relay → GET %s (ping)", url)
@@ -218,12 +264,19 @@ def ping_relay() -> dict:
         with urllib.request.urlopen(req, timeout=RELAY_TIMEOUT) as resp:
             status = resp.status
             raw_body = resp.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise RelayAuthError(exc.code, url) from exc
+        raw_body = exc.read().decode("utf-8") if exc.fp else ""
+        raise RelayHTTPError(exc.code, raw_body) from exc
     except urllib.error.URLError as exc:
         raise RelayNetworkError(f"Could not reach relay at {url}: {exc.reason}") from exc
     except TimeoutError as exc:
         raise RelayNetworkError(f"Ping to {url} timed out after {RELAY_TIMEOUT}s") from exc
 
     _log.debug("relay ← ping HTTP %s body: %s", status, raw_body[:200])
+    if status in (401, 403):
+        raise RelayAuthError(status, url)
     if not (200 <= status < 300):
         raise RelayHTTPError(status, raw_body)
 

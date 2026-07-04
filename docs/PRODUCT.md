@@ -45,16 +45,67 @@ pip install -r requirements.txt
 
 ### 2. Configure the client (frontend-safe)
 
-Create `.env` in the project root:
+Copy `.env.example` to `.env` and fill in your values:
 
+```bash
+cp .env.example .env
 ```
-# Safe to share — endpoint URL only, no Qwen key
-RELAY_ENDPOINT_URL=https://qwen-proof-fn-oxcybwtfys.eu-west-1.fcapp.run
+
+```ini
+# .env — never commit this file
+
+# FC endpoint URL (safe to share — not a secret)
+RELAY_ENDPOINT_URL=https://your-fc-function.eu-west-1.fcapp.run
+
+# HTTP Basic auth credentials (match what you set in FC trigger / gateway)
+RELAY_BASIC_AUTH_USER=your_username_here
+RELAY_BASIC_AUTH_PASSWORD=your_password_here
+
+# Optional
 RELAY_DEBUG=0
 RELAY_TIMEOUT=30
 ```
 
-Only `RELAY_ENDPOINT_URL` is needed. The Qwen key is **never** set here.
+> **Note:** The Qwen API key (`QWEN_API_KEY`) is **never** set here. It lives only in the FC console.
+
+#### How auth works
+
+When both `RELAY_BASIC_AUTH_USER` and `RELAY_BASIC_AUTH_PASSWORD` are set, the relay client automatically includes:
+
+```
+Authorization: Basic <base64(username:password)>
+```
+
+on every request. If either variable is missing, requests are sent without auth (the endpoint will return a 401 and the CLI will print a clear error).
+
+#### Testing the endpoint with curl
+
+```bash
+# Health check (GET)
+curl -u "your_username:your_password" \
+  https://your-fc-function.eu-west-1.fcapp.run/
+
+# Code review (POST)
+curl -u "your_username:your_password" \
+  -X POST \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "Review this function for correctness.",
+    "file_path": "src/auth.py",
+    "code_envelope": "def verify(token):\n    return token.split(\".\")[1]"
+  }' \
+  https://your-fc-function.eu-west-1.fcapp.run/
+```
+
+#### Auth failure error
+
+If credentials are wrong or missing, the CLI shows:
+
+```
+❌  Authentication failed: HTTP 401 — authentication required for https://…
+    Set RELAY_BASIC_AUTH_USER and RELAY_BASIC_AUTH_PASSWORD in your .env
+    to match the FC endpoint credentials.
+```
 
 ### 3. Deploy the backend (one-time, Alibaba Cloud)
 

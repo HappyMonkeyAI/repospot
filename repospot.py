@@ -26,7 +26,7 @@ from dotenv import load_dotenv
 load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
 # --- public imports ---------------------------------------------------------
-from relay.client import RelayError, ping_relay
+from relay.client import RelayError, RelayAuthError, ping_relay
 from relay.config import RELAY_ENDPOINT_URL
 from swarm.review import review_file, ReviewResult
 from swarm.risk import score_file, RiskScore, RISK_THRESHOLD
@@ -96,6 +96,9 @@ def cmd_ping() -> None:
     try:
         info = ping_relay()
         print(f"✅  Relay is up: {info}\n")
+    except RelayAuthError as exc:
+        _render_error("Authentication failed", str(exc))
+        sys.exit(1)
     except RelayError as exc:
         _render_error("Ping failed", str(exc))
         sys.exit(1)
