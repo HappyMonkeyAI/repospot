@@ -16,10 +16,13 @@
 
 ## Workflow protocols
 
-- **Local dev**: `python demo.py "prompt"` or `python demo.py` (REPL)
+- **Local dev**: `python repospot.py <file>` or `python repospot.py --repo <dir>`
+- **Quick REPL**: `python demo.py "prompt"` or `python demo.py` (simple relay REPL, no scoring)
 - **Connection test**: `python verify_connection.py` (needs `QWEN_API_KEY` in `.env`)
+- **Health check**: `python repospot.py --ping`
+- **Risk score only**: `python repospot.py --score <file>`
 - **Deploy**: Ship `main.py` to Alibaba FC, set env vars in FC console
-- **Error handling**: The `relay/` error hierarchy (`RelayNetworkError`, `RelayHTTPError`, `RelayBackendError`, etc.) lets callers handle failures granularly or catch `RelayError` broadly
+- **Legacy mode**: Set `RELAY_LEGACY_MODE=1` if the backend only honours the `prompt` field
 
 ## Resolved architecture decisions
 
@@ -42,3 +45,6 @@
 - If the relay endpoint changes, update `relay/config.py` and the default in `.env`
 - If the backend response shape evolves, update `relay/validator.py` — keep it minimal
 - The `relay/` package is importable by external code — maintain backward compatibility
+- `swarm/risk.py` uses the exact formula from the README — do not change weights without updating README
+- `RELAY_LEGACY_MODE=1` merges `code_envelope` into `prompt` for old FC backends — disable once FC honours all three fields
+- `repospot.py` is the main CLI entry point; `demo.py` stays as the simple relay REPL

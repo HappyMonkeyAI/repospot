@@ -3,3 +3,4 @@
 project.zip
 setup-prompt.txt
 relay/__pycache__/*
+swarm/__pycache__/*
