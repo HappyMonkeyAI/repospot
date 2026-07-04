@@ -4,3 +4,4 @@ project.zip
 setup-prompt.txt
 relay/__pycache__/*
 swarm/__pycache__/*
+qwen_global/*

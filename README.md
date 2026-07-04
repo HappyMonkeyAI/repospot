@@ -177,7 +177,7 @@ A web UI (Flask/FastAPI) provides the same information rendered as:
 
 ### 2. Deploy the FC relay
 
-The relay (`main.py`) is a single HTTP handler. Deploy it to **Alibaba Cloud Function Compute** with an HTTP trigger.
+The relay (`app.py`) is a single HTTP handler. Deploy it to **Alibaba Cloud Function Compute** with an HTTP trigger.
 
 Required environment variables in the FC console:
 
@@ -222,7 +222,7 @@ python demo.py
 ### Project layout
 
 ```
-main.py                  — FC HTTP relay (production)
+app.py                   — FC HTTP relay (production)
 relay/
   __init__.py            — package exports
   client.py              — thin HTTP client (call_relay, ping_relay)

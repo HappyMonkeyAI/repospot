@@ -4,7 +4,7 @@
 **Date:** 2025-07-04  
 **Context:** repo.spot needs to proxy user prompts from client apps to Qwen without exposing the API key client-side.
 
-**Decision:** Deploy a thin HTTP relay on Alibaba Cloud Function Compute. The relay (`main.py`) holds the `QWEN_API_KEY` and forwards incoming JSON payloads to the DashScope OpenAI-compatible endpoint. The `relay/` client package uses only stdlib `urllib` to communicate with the relay — no Qwen SDK, no extra deps, no key access.
+**Decision:** Deploy a thin HTTP relay on Alibaba Cloud Function Compute. The relay (`app.py`) holds the `QWEN_API_KEY` and forwards incoming JSON payloads to the DashScope OpenAI-compatible endpoint. The `relay/` client package uses only stdlib `urllib` to communicate with the relay — no Qwen SDK, no extra deps, no key access.
 
 **Consequences:**
 - Qwen key stays server-side, safe from client exposure.

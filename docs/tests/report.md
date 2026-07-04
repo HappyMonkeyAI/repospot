@@ -11,6 +11,15 @@
 
 repo.spot is a Python CLI for **risk-scoring and AI-reviewing local source repositories**. It deploys a squad of Qwen-powered agents — Auditor, Architect, and QA — that scan a Git repository, score every file by risk, and propose targeted review notes for the most critical files. All model calls are made server-side through an Alibaba Cloud Function Compute relay; the Qwen API key never reaches the client.
 
+> [!NOTE]
+> ### 🚀 Developer Co-Pilot Highlight: The Agent Finding and Fixing Its Own Code
+> During development and integration testing of the `repo.spot` client-side packages, we ran the tool on its own codebase. The Qwen model (`qwen-plus-2025-12-01`) successfully identified two critical robustness issues in the code designed to interface with it:
+> 
+> 1. **Robustness vulnerability in [relay/config.py](file:///home/stephen/projects/repospot/relay/config.py)**: The model noted that parsing `RELAY_TIMEOUT` lacked validation for non-numeric/empty strings (e.g. `abc` or `""`), which would crash CLI startup with a `ValueError`. It suggested a fallback-aware parsing pattern.
+> 2. **Type validation bug in [relay/validator.py](file:///home/stephen/projects/repospot/relay/validator.py)**: The model pointed out that our optional field validation accepted any non-string type (like `int`, `list`, or `dict`) when checking fields, violating the documented `str | None` contract.
+> 
+> Both suggestions were applied immediately, hardening the client code. This direct feedback loop demonstrates the developer-assist utility of the system running natively on its own framework.
+
 ---
 
 ## Architecture
@@ -29,10 +38,11 @@ repo.spot is a Python CLI for **risk-scoring and AI-reviewing local source repos
                              │  POST JSON  { prompt,
                              │              code_envelope,
                              │              file_path }
+                             │  Authorization: Basic …
                              ▼
           ┌──────────────────────────────────────────┐
           │   Alibaba Cloud Function Compute (FC)    │
-          │   main.py — HTTP trigger handler         │
+          │   app.py — HTTP trigger handler          │
           │   Holds QWEN_API_KEY server-side only    │
           └──────────────────────┬───────────────────┘
                                  │
@@ -52,9 +62,11 @@ repo.spot is a Python CLI for **risk-scoring and AI-reviewing local source repos
 
 ```
 repospot.py              — CLI entry point (score + review commands)
-main.py                  — FC HTTP handler (production, deploy to Alibaba FC)
+app.py                   — FC HTTP handler (production, deploy to Alibaba FC)
 demo.py                  — Simple relay REPL (dev/debug)
 verify_connection.py     — Direct Qwen smoke test
+.env.example             — Safe template for local setup (commit this)
+.env                     — Local secrets — gitignored, never committed
 
 relay/
   __init__.py            — package exports
@@ -169,7 +181,7 @@ python repospot.py --repo .
   swarm/risk.py                           72    20     0    42
   swarm/review.py                         84     0     0    42
   demo.py                                 56     0     5    29
-  main.py                                 45     0     5    23
+  app.py                                  45     0     5    23
   relay/validator.py                      24     0     0    12
   verify_connection.py                     9     0     5     6
   relay/config.py                          6     0     0     3
@@ -236,11 +248,11 @@ python repospot.py verify_connection.py
 
 ---
 
-### Test 5 — Single file review (`main.py`)
+### Test 5 — Single file review (`app.py`)
 
 **Command:**
 ```bash
-python repospot.py main.py
+python repospot.py app.py
 ```
 
 **Model reply (excerpt, `qwen-plus-2025-12-01`):**
@@ -355,10 +367,10 @@ call_relay(
 | **stdlib `urllib` only in `relay/`** | Zero client-side deps. Package importable anywhere. |
 | **Typed error hierarchy** | Callers distinguish network vs. backend vs. parse failures cleanly |
 | **Risk threshold before LLM call** | Prevents unnecessary API calls on low-risk files; demo costs stay predictable |
-| **`RELAY_LEGACY_MODE=1` flag** | Temporary escape hatch for backends that only read `prompt`. Named, logged, easy to remove. |
 | **`MAX_FILE_BYTES = 32 000`** | Guards against accidental binary submissions; stays within Qwen's context window |
 | **`--score` without review** | Lets users inspect risk scores cheaply before committing to LLM calls |
 | **3-section CLI layout** | API layer / controller / rendering — each independently testable |
+| **HTTP Basic auth on FC trigger** | Minimal hardening: endpoint is not open-anonymous; credentials read from `.env` only |
 
 ---
 
@@ -367,8 +379,8 @@ call_relay(
 1. **`QWEN_API_KEY` never appears in any client-side file.** Verified by static analysis across all `relay/` and `swarm/` files.
 2. **`.env` is gitignored.** No secrets committed to version control.
 3. **`relay/` is a thin pass-through.** No prompt transformation, caching, or business logic.
-4. **`main.py` is deployable as-is.** No local dependencies unavailable in the FC runtime.
-5. **No Qwen SDK client-side.** The relay client uses only `urllib` — the SDK lives exclusively in `main.py` on FC.
+4. **`app.py` is deployable as-is.** No local dependencies unavailable in the FC runtime.
+5. **No Qwen SDK client-side.** The relay client uses only `urllib` — the SDK lives exclusively in `app.py` on FC.
 
 ---
 
@@ -382,6 +394,49 @@ call_relay(
 | Model API | Qwen via DashScope OpenAI-compatible endpoint |
 | Model confirmed live | `qwen-plus-2025-12-01` |
 | Endpoint | `https://qwen-proof-fn-oxcybwtfys.eu-west-1.fcapp.run` |
+
+---
+
+## v2 addendum — post-initial-tests changes
+
+*Applied after the original test run documented above.*
+
+### Backend contract patched (`app.py`)
+
+The FC handler was rewritten as `app.py` to replace the short-circuit `or` pattern:
+
+```python
+# old — code_envelope silently ignored when prompt is non-empty
+user_prompt = payload.get("prompt") or payload.get("code_envelope")
+
+# new — all three fields combined into one structured user message
+user_message = _build_user_message(prompt, code_envelope, file_path)
+```
+
+The new handler returns `HTTP 400` for invalid JSON (previously returned 500), silences FC access logs, and includes the active model name in the `GET /` health-check response.
+
+### Legacy fallback removed
+
+`RELAY_LEGACY_MODE` and the merge-into-prompt path in `swarm/review.py` were removed. The backend now handles all three fields correctly and no client-side workaround is needed.
+
+### HTTP Basic Authentication added
+
+The FC endpoint is now protected by HTTP Basic auth. The relay client reads credentials from environment variables only:
+
+```ini
+RELAY_BASIC_AUTH_USER=…
+RELAY_BASIC_AUTH_PASSWORD=…
+```
+
+Credentials are base64-encoded once at import time (`relay/config.py`) and injected as an `Authorization: Basic …` header on every request. Auth failures return a specific `RelayAuthError` with a diagnostic hint rather than a generic error.
+
+A `.env.example` template is committed to the repo so collaborators know what to configure without seeing real credentials.
+
+### Confirmed post-patch
+
+- `python repospot.py --ping` → ✅ live endpoint up with correct credentials
+- Wrong credentials → ✅ `HTTP 401 — authentication required` with setup hint
+- All four CLI commands unchanged and working
 
 ---
 

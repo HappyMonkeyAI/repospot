@@ -148,7 +148,7 @@ This is sent to `qwen-plus` via the OpenAI-compatible DashScope endpoint. The mo
 This is the sequence for a recorded hackathon demo:
 
 ```bash
-# 1. Show the relay is live
+# 1. Show the relay is live and authenticated
 python repospot.py --ping
 
 # 2. Show risk scoring (fast, local, no LLM)
@@ -157,12 +157,17 @@ python repospot.py --score src/auth.py
 # 3. Show a full single-file review
 python repospot.py src/auth.py
 
-# 4. Show the full repo scan — risk matrix + targeted reviews
+# 4. Highlight the "Co-Pilot Self-Review" (Qwen finding its own config bug!)
+python repospot.py relay/config.py
+
+# 5. Show the full repo scan — risk matrix + targeted reviews
 python repospot.py --repo ./demo-target-repo
 ```
 
-For step 4, point at a repo that has at least one file with Risk ≥ 65 so the LLM review triggers.
-A file with hardcoded secrets, `eval()` calls, or deep nesting will score high naturally.
+### 💡 Demo Narrative Tips
+
+- **For Step 4 (Self-Review)**: Point out that you ran `repospot.py` on its own configuration file, `relay/config.py`. Explain how the Qwen review output caught a real robustness issue: setting `RELAY_TIMEOUT` to a non-numeric string like `"abc"` would crash the program on startup. Mention that this co-pilot recommendation was applied immediately to improve system reliability.
+- **For Step 5 (Repo Scan)**: Point the CLI at a target directory containing files with deep nesting or security-sensitive keywords (`eval`, `secret`) to trigger the risk scoring threshold and display a live Qwen code review response.
 
 ---
 

@@ -103,10 +103,11 @@ Thin HTTP client using Python stdlib only (`urllib`, `json`). No Qwen SDK, no AP
 Single-file Python HTTP handler deployed to **Alibaba Cloud Function Compute** with an HTTP trigger. Runs on the custom Python runtime, listening on port 9000.
 
 The handler:
-1. Reads `prompt`, `code_envelope`, and `file_path` from the POST body
-2. Assembles them into a structured user message (no field silently overrides another)
-3. Calls Qwen via the OpenAI-compatible DashScope endpoint
-4. Returns `{ ok, model, reply }` or `{ ok: false, error }`
+1. Validates the `Authorization: Basic …` header (HTTP Basic auth)
+2. Reads `prompt`, `code_envelope`, and `file_path` from the POST body
+3. Assembles them into a structured user message (no field silently overrides another)
+4. Calls Qwen via the OpenAI-compatible DashScope endpoint
+5. Returns `{ ok, model, reply }` or `{ ok: false, error }`
 
 The `QWEN_API_KEY` is stored in FC environment variables only — it never appears in client code or HTTP traffic.
 
@@ -150,7 +151,10 @@ repospot.py --repo ./my-project
 |---|---|
 | `QWEN_API_KEY` never client-side | Key lives in FC env vars only |
 | No secrets in source or `.env` | `.env` is gitignored; key set in FC console |
-| Endpoint URL is the only client config | `RELAY_ENDPOINT_URL` in `.env` — safe to share |
+| FC endpoint protected by HTTP Basic auth | `RELAY_BASIC_AUTH_USER` / `RELAY_BASIC_AUTH_PASSWORD` in `.env` only |
+| Auth credentials never hardcoded | Encoded once at import time from env vars; absent from all source files |
+| Auth failures surface as `RelayAuthError` | Clear diagnostic message with setup instructions |
+| `.env.example` committed, `.env` gitignored | Collaborators see what to configure; real secrets never committed |
 | `relay/` has zero runtime deps | Reduces supply-chain risk |
 | 32 KB file cap | Prevents accidental large payload costs |
 | Risk threshold before LLM call | Cost control; only high-risk files reach Qwen |

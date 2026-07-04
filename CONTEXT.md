@@ -11,10 +11,10 @@
 
 ## Non-negotiable rules
 
-1. **QWEN_API_KEY never goes client-side.** The FC relay (`main.py`) is the only place that holds the key. The `relay/` package and `demo.py` have no access to it.
+1. **QWEN_API_KEY never goes client-side.** The FC relay (`app.py`) is the only place that holds the key. The `relay/` package and `demo.py` have no access to it.
 2. **`.env` is gitignored.** Keep `QWEN_API_KEY` and secrets out of version control.
 3. **`relay/` is a thin pass-through.** No prompt transformation, caching, or business logic — it sends user input and returns the relay response.
-4. **`main.py` is production code.** It must be deployable as-is to FC. Local dev uses `demo.py` + `relay/`.
+4. **`app.py` is production code.** It must be deployable as-is to FC. Local dev uses `demo.py` + `relay/`.
 
 ## Workflow protocols
 
