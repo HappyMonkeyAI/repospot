@@ -1,0 +1,3 @@
+openai>=2.0.0
+python-dotenv>=1.0.0
+# relay/ uses only Python stdlib (urllib, json) — no extra deps needed
