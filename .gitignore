@@ -1,2 +1,5 @@
 .env
 .venv/
+project.zip
+setup-prompt.txt
+relay/__pycache__/*
